@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useIsMobile } from "../lib/useIsMobile";
 import { useLockBodyScroll } from "../lib/useLockBodyScroll";
 import { useBackHandler } from "../lib/backHandler";
@@ -22,6 +22,12 @@ interface Props {
    * somewhere else (the Shows and Movies bottom dock).
    */
   showTrigger?: boolean;
+  /**
+   * The button that opened the sheet, if it was not the sheet's own trigger
+   * (the Shows and Movies dock's filter button). The sheet grows out of it
+   * and shrinks back into it.
+   */
+  origin?: HTMLElement | null;
   children: ReactNode;
 }
 
@@ -63,9 +69,11 @@ export default function FilterSheet({
   onReset,
   canReset,
   showTrigger = true,
+  origin = null,
   children,
 }: Props) {
   const isMobile = useIsMobile();
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   if (!isMobile) {
     return <>{children}</>;
@@ -74,7 +82,7 @@ export default function FilterSheet({
   return (
     <>
       {showTrigger && (
-        <button type="button" className="filter-sheet-trigger" onClick={() => onOpenChange(true)}>
+        <button type="button" ref={triggerRef} className="filter-sheet-trigger" onClick={() => onOpenChange(true)}>
           <span className="filter-sheet-trigger-dot" />
           Filters
         </button>
@@ -85,6 +93,7 @@ export default function FilterSheet({
           noun={noun}
           onReset={onReset}
           canReset={canReset}
+          origin={origin ?? triggerRef.current}
           onClose={() => onOpenChange(false)}
         >
           {children}
@@ -99,6 +108,7 @@ function FilterSheetOverlay({
   noun,
   onReset,
   canReset,
+  origin,
   onClose,
   children,
 }: {
@@ -106,6 +116,7 @@ function FilterSheetOverlay({
   noun: string;
   onReset: () => void;
   canReset: boolean;
+  origin: HTMLElement | null;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -118,7 +129,35 @@ function FilterSheetOverlay({
   // the options, so scrolling a long list back up is never a close.
   const sheetRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  useSwipeDismiss(sheetRef, scrollRef, true, requestClose);
+  // A swipe already carries the sheet downward, so it keeps the plain slide
+  // out instead of being pulled back into the button.
+  const [swiped, setSwiped] = useState(false);
+  useSwipeDismiss(sheetRef, scrollRef, true, () => {
+    setSwiped(true);
+    requestClose();
+  });
+
+  // Origin-aware: the sheet grows out of the button that opened it, scaling
+  // up about that button's centre, rather than rising from nowhere. Measured
+  // before the first paint; without a visible origin it slides up as before.
+  const [growth, setGrowth] = useState<CSSProperties | null>(null);
+  useLayoutEffect(() => {
+    const sheet = sheetRef.current;
+    if (!sheet || !origin?.isConnected) return;
+    const b = origin.getBoundingClientRect();
+    if (b.width === 0) return;
+    // The entrance keyframes transform the sheet; measure where it rests.
+    sheet.style.animation = "none";
+    const s = sheet.getBoundingClientRect();
+    sheet.style.animation = "";
+    const x = b.left + b.width / 2 - s.left;
+    const y = b.top + b.height / 2 - s.top;
+    setGrowth({
+      "--origin-x": `${Math.round(x)}px`,
+      "--origin-y": `${Math.round(y)}px`,
+    } as CSSProperties);
+    // Measured once, at opening; the origin does not move while the sheet is up.
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -132,7 +171,8 @@ function FilterSheetOverlay({
     <div className={`modal-backdrop ${closing ? "is-leaving" : ""}`} onClick={requestClose}>
       <div
         ref={sheetRef}
-        className={`filter-sheet ${closing ? "is-leaving" : ""}`}
+        className={`filter-sheet${growth ? " is-from-origin" : ""}${swiped ? " is-swiped" : ""}${closing ? " is-leaving" : ""}`}
+        style={growth ?? undefined}
         role="dialog"
         aria-modal="true"
         aria-labelledby="filter-sheet-title"

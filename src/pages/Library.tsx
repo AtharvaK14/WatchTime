@@ -97,6 +97,8 @@ export default function Library() {
     [shows, allEpisodes, allWatched]
   );
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+  // The dock's filter button, which the sheet grows out of.
+  const [filterOrigin, setFilterOrigin] = useState<HTMLElement | null>(null);
   const [statsOpen, setStatsOpen] = useState(false);
 
   const stats = useShowStats();
@@ -218,6 +220,7 @@ export default function Library() {
               noun="show"
               open={filterSheetOpen}
               onOpenChange={setFilterSheetOpen}
+              origin={filterOrigin}
               canReset={filtersChanged}
               showTrigger={!isMobile}
               onReset={() => {
@@ -272,7 +275,10 @@ export default function Library() {
               onQueryChange={setQuery}
               placeholder="Search your shows"
               filtersActive={filtersChanged}
-              onOpenFilters={() => setFilterSheetOpen(true)}
+              onOpenFilters={(origin) => {
+                setFilterOrigin(origin);
+                setFilterSheetOpen(true);
+              }}
             />
           )}
 

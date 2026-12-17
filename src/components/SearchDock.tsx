@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useBackHandler } from "../lib/backHandler";
+import { prefersReducedMotion } from "../lib/useAnimatedDismiss";
 import { SearchIcon } from "./icons";
 
 /**
@@ -23,6 +24,8 @@ import { SearchIcon } from "./icons";
 
 /** A drop in visible height this large, while typing, is the keyboard. */
 const KEYBOARD_MIN_PX = 120;
+/** Matches the search-dock-close animation in index.css. */
+const COLLAPSE_MS = 220;
 
 export default function SearchDock({
   variant = "corner",
@@ -45,7 +48,7 @@ export default function SearchDock({
   /** The search button's accessible name, e.g. "Search your shows". */
   label: string;
   /** A round filter button before the search, with a dot while filters are on. */
-  filters?: { active: boolean; onOpen: () => void };
+  filters?: { active: boolean; onOpen: (origin: HTMLElement) => void };
   /** The field, shown while expanded. Should contain one text input. */
   children: ReactNode;
 }) {
@@ -53,6 +56,34 @@ export default function SearchDock({
   const [focused, setFocused] = useState(false);
   const [keyboard, setKeyboard] = useState<{ up: boolean; overlap: number }>({ up: false, overlap: 0 });
   const focusOnExpand = useRef(false);
+
+  // Search expand, closing half: the field rolls back up into the button
+  // before the button returns, instead of the button simply replacing it.
+  // Only where the field grows out of the button's own spot (the corner
+  // docks); Home's field sits a row away from its button, so it just swaps.
+  const [collapsing, setCollapsing] = useState(false);
+  const [wasExpanded, setWasExpanded] = useState(expanded);
+  if (wasExpanded !== expanded) {
+    setWasExpanded(expanded);
+    setCollapsing(!expanded && variant === "corner" && !prefersReducedMotion());
+  }
+  useEffect(() => {
+    if (!collapsing) return;
+    const timer = window.setTimeout(() => setCollapsing(false), COLLAPSE_MS);
+    return () => window.clearTimeout(timer);
+  }, [collapsing]);
+
+  // The field's open width, for the unroll (index.css search-dock-open): it
+  // grows from the button to exactly this, so the whole animation is spent
+  // on visible growth rather than reaching the end early and idling.
+  useLayoutEffect(() => {
+    if (!expanded) return;
+    const field = ref.current?.querySelector<HTMLElement>(".search-dock-field");
+    if (!field) return;
+    field.style.animation = "none";
+    field.style.setProperty("--field-w", `${Math.round(field.getBoundingClientRect().width)}px`);
+    field.style.animation = "";
+  }, [expanded]);
 
   // Focus the new field in the same tap that opened it, so Android raises
   // the keyboard: a layout effect runs before the tap's task ends.
@@ -100,7 +131,7 @@ export default function SearchDock({
   return (
     <div
       ref={ref}
-      className={`search-dock is-${variant}${expanded ? " is-expanded" : ""}${keyboard.up ? " is-typing" : ""}`}
+      className={`search-dock is-${variant}${expanded ? " is-expanded" : ""}${collapsing ? " is-collapsing" : ""}${keyboard.up ? " is-typing" : ""}`}
       style={style}
       onFocus={() => setFocused(true)}
       onBlur={(e) => {
@@ -113,7 +144,7 @@ export default function SearchDock({
         <button
           type="button"
           className="search-dock-button"
-          onClick={filters.onOpen}
+          onClick={(e) => filters.onOpen(e.currentTarget)}
           aria-label={filters.active ? "Filters, some on" : "Filters"}
         >
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
@@ -125,7 +156,7 @@ export default function SearchDock({
         </button>
       )}
 
-      {expanded ? (
+      {expanded || collapsing ? (
         children
       ) : (
         <button

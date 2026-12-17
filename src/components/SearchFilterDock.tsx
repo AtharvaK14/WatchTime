@@ -20,7 +20,8 @@ export default function SearchFilterDock({
   placeholder: string;
   /** Any filter differs from the page's default: the filter button carries a dot. */
   filtersActive: boolean;
-  onOpenFilters: () => void;
+  /** Opens the filter sheet, which grows out of `origin` (the filter button). */
+  onOpenFilters: (origin: HTMLElement) => void;
 }) {
   const [open, setOpen] = useState(query !== "");
 

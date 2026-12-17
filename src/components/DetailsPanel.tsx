@@ -44,7 +44,7 @@ import ExpandableText from "./ExpandableText";
 import StreamingCapsules from "./StreamingCapsules";
 import { KebabIcon, StarIcon } from "./icons";
 import WatchMark from "./WatchMark";
-import { DetailsSkeleton } from "./Skeleton";
+import { DetailsSkeleton, SkeletonHandoff } from "./Skeleton";
 import PersonPage from "./PersonPage";
 import EpisodeOffer from "./EpisodeOffer";
 import CastRail from "./CastRail";
@@ -1485,21 +1485,24 @@ export default function DetailsPanel({ kind, tmdbId, initialSeason, onClose }: P
 
           <div className="details-page-body">
             {error && <p className="status-error">{error}</p>}
-            {!details && !error && <DetailsSkeleton />}
-            {details && (
-              <>
-                <div className="details-page-head">
-                  {titleBlock}
-                  {genreChips}
-                </div>
-                {ratingsRowContent}
-                {statusContent}
-                {overviewContent}
-                {secondaryContent}
-                {castContent}
-                {streamingContent}
-                {seasonBrowserBlock}
-              </>
+            {(details || !error) && (
+              <SkeletonHandoff ready={!!details} skeleton={<DetailsSkeleton />}>
+                {details && (
+                  <>
+                    <div className="details-page-head" data-handoff-group>
+                      {titleBlock}
+                      {genreChips}
+                    </div>
+                    {ratingsRowContent}
+                    {statusContent}
+                    {overviewContent}
+                    {secondaryContent}
+                    {castContent}
+                    {streamingContent}
+                    {seasonBrowserBlock}
+                  </>
+                )}
+              </SkeletonHandoff>
             )}
           </div>
         </div>
