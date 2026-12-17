@@ -127,6 +127,14 @@
   --dur-fast: 120ms;
   --dur-base: 200ms;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  /* Tab pill glide (.nav-indicator, .rail-indicator), timed from the
+     reference reel: the leading edge gets there in about 170ms, runs ~5%
+     past and springs back by 400ms; the trailing edge sets off with it but
+     eases in more slowly, so the pill stretches, then gathers. "even" moves
+     both together (first paint, no direction yet). */
+  --glide-lead: 400ms cubic-bezier(0.3, 1.4, 0.5, 1);
+  --glide-trail: 420ms cubic-bezier(0.3, 0.5, 0.3, 1);
+  --glide-even: 320ms cubic-bezier(0.3, 0.7, 0.1, 1);
 }
 
 * { box-sizing: border-box; }
@@ -616,18 +624,21 @@ hr { border: none; border-top: 1px solid var(--border); }
      62px (48px item + 14px gap); keep these in step with the rules above. */
   .side-rail-item { z-index: 1; }
   .side-rail-item.active { background: none; color: var(--text); }
+  /* Placed by its top and bottom edges rather than a translate, so each edge
+     can travel on its own timing: see "Tab pill glide" below. */
   .rail-indicator {
     position: absolute;
-    top: 74px;
+    top: calc(74px + var(--nav-index) * 62px);
+    bottom: calc(100% - 122px - var(--nav-index) * 62px);
     left: calc(50% - 24px);
     width: 48px;
-    height: 48px;
     border-radius: var(--r-pill);
     background: #0E0E10;
-    transform: translateY(calc(var(--nav-index) * 62px));
-    transition: transform 320ms cubic-bezier(0.3, 0.7, 0.1, 1), opacity var(--dur-base) ease;
+    transition: top var(--glide-even), bottom var(--glide-even), opacity var(--dur-base) ease;
     pointer-events: none;
   }
+  .side-rail.glide-forward .rail-indicator { transition: top var(--glide-trail), bottom var(--glide-lead), opacity var(--dur-base) ease; }
+  .side-rail.glide-back .rail-indicator { transition: top var(--glide-lead), bottom var(--glide-trail), opacity var(--dur-base) ease; }
   .side-rail:not(.has-selection) .rail-indicator { opacity: 0; }
 
   body { padding-left: 68px; }
@@ -695,21 +706,30 @@ hr { border: none; border-top: 1px solid var(--border); }
   /* The selected capsule: one element that slides to the selected tab, so a
      tab change reads as moving from where you were to where you are. Sized
      to exactly one item: the nav's padding box, less its 6px padding each
-     side and the 2px gaps, split --nav-count ways. Each step is its own width
-     plus one gap, which is why the translate is (100% + 2px) per index. The
-     curve decelerates hard at the end, like One UI's own indicator. */
+     side and the 2px gaps, split --nav-count ways. Each step (--nav-step) is
+     one item plus one gap; the capsule is placed by its left and right edges
+     so each can move on its own timing. */
   .nav-indicator {
+    --nav-step: calc((100% - 12px - (var(--nav-count) - 1) * 2px) / var(--nav-count) + 2px);
     position: absolute;
     top: 6px;
     bottom: 6px;
-    left: 6px;
-    width: calc((100% - 12px - (var(--nav-count) - 1) * 2px) / var(--nav-count));
+    left: calc(6px + var(--nav-index) * var(--nav-step));
+    right: calc(6px + (var(--nav-count) - 1 - var(--nav-index)) * var(--nav-step));
     border-radius: var(--r-pill);
     background: var(--nav-selected);
-    transform: translateX(calc(var(--nav-index) * (100% + 2px)));
-    transition: transform 320ms cubic-bezier(0.3, 0.7, 0.1, 1), opacity var(--dur-base) ease;
+    transition: left var(--glide-even), right var(--glide-even), opacity var(--dur-base) ease;
     pointer-events: none;
   }
+  /* Tab pill glide: the edge on the side it is heading races ahead (with a
+     small spring) and the back edge follows more slowly, so the capsule
+     stretches toward the new tab and then gathers itself there instead of
+     sliding as a rigid block. */
+  /* The lead edge's spring can carry the pill a few px past the last tab;
+     the nav's own rounded edge trims it rather than letting it poke out. */
+  .bottom-nav { overflow: clip; }
+  .bottom-nav.glide-forward .nav-indicator { transition: left var(--glide-trail), right var(--glide-lead), opacity var(--dur-base) ease; }
+  .bottom-nav.glide-back .nav-indicator { transition: left var(--glide-lead), right var(--glide-trail), opacity var(--dur-base) ease; }
   /* On Settings, which is not in the nav, the capsule fades where it is. */
   .bottom-nav:not(.has-selection) .nav-indicator { opacity: 0; }
 }
@@ -4798,6 +4818,49 @@ a:hover { text-decoration-color: var(--text); }
 .skeleton-chip-row { display: flex; gap: 8px; margin: 4px 0 8px; }
 .skeleton-chip { width: 72px; height: 30px; border-radius: var(--r-pill); }
 
+/* Skeleton handoff (SkeletonHandoff in Skeleton.tsx), as in the reference
+   reel: the content arrives piece by piece, top to bottom, 70ms apart
+   (--handoff-i is each piece's turn). A piece wipes in left to right out of
+   a slight blur while the placeholder bar at the same height, still
+   shimmering, wipes away in step, so the shimmer hands over to the content.
+   The wrappers are plain flex columns taking the parent's gap, so the
+   content lays out exactly as it would directly in the parent. */
+.skeleton-handoff,
+.skeleton-handoff-content { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
+.skeleton-handoff { position: relative; }
+.skeleton-handoff-ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+}
+.skeleton-handoff.is-revealing [data-handoff-piece] {
+  -webkit-mask-size: 250% 100%;
+  mask-size: 250% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  animation: handoff-piece-in 300ms cubic-bezier(0.25, 0.6, 0.3, 1) both;
+  animation-delay: calc(var(--handoff-i, 0) * 70ms);
+}
+.skeleton-handoff-content [data-handoff-piece] {
+  -webkit-mask-image: linear-gradient(90deg, #000 40%, transparent 60%);
+  mask-image: linear-gradient(90deg, #000 40%, transparent 60%);
+}
+.skeleton-handoff-ghost [data-handoff-piece] {
+  -webkit-mask-image: linear-gradient(90deg, transparent 40%, #000 60%);
+  mask-image: linear-gradient(90deg, transparent 40%, #000 60%);
+}
+@keyframes handoff-piece-in {
+  from { -webkit-mask-position: 100% 0; mask-position: 100% 0; opacity: 0; filter: blur(4px); }
+  to { -webkit-mask-position: 0 0; mask-position: 0 0; opacity: 1; filter: blur(0); }
+}
+.skeleton-handoff.is-revealing .skeleton-handoff-ghost [data-handoff-piece] { animation-name: handoff-piece-out; }
+@keyframes handoff-piece-out {
+  from { -webkit-mask-position: 100% 0; mask-position: 100% 0; }
+  to { -webkit-mask-position: 0 0; mask-position: 0 0; }
+}
+
 /* ============================================================
    PULL TO REFRESH (components/PullToRefresh.tsx)
 
@@ -5008,6 +5071,34 @@ a:hover { text-decoration-color: var(--text); }
   from { transform: translateY(calc(100% + 24px)); }
   to { transform: none; }
 }
+
+/* Origin-aware filter sheet, as in the reference reel (FilterSheet.tsx sets
+   --origin-x/y to the centre of the button that opened it): the sheet scales
+   up about that button from three quarters of its size with a small spring,
+   fades in over the first ~140ms, and its parts arrive top to bottom, a
+   beat apart. Closing shrinks it back toward the button as it fades. A
+   swipe-down close keeps the slide. */
+.filter-sheet.is-from-origin {
+  transform-origin: var(--origin-x) var(--origin-y);
+  animation: filter-sheet-pop 380ms cubic-bezier(0.32, 1.25, 0.55, 1), filter-sheet-fade-in 140ms linear;
+}
+@keyframes filter-sheet-pop { from { transform: scale(0.75); } }
+@keyframes filter-sheet-fade-in { from { opacity: 0; } }
+.filter-sheet.is-from-origin > :not(.filter-sheet-scroll),
+.filter-sheet.is-from-origin .filter-sheet-body > * {
+  animation: filter-sheet-part-in 220ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+.filter-sheet.is-from-origin > .filter-sheet-head { animation-delay: 40ms; }
+.filter-sheet.is-from-origin .filter-sheet-body > :nth-child(1) { animation-delay: 80ms; }
+.filter-sheet.is-from-origin .filter-sheet-body > :nth-child(2) { animation-delay: 120ms; }
+.filter-sheet.is-from-origin .filter-sheet-body > :nth-child(n + 3) { animation-delay: 160ms; }
+.filter-sheet.is-from-origin > .filter-sheet-foot { animation-delay: 200ms; }
+@keyframes filter-sheet-part-in { from { opacity: 0; transform: translateY(6px); } }
+.filter-sheet.is-from-origin.is-leaving:not(.is-swiped) {
+  animation: filter-sheet-shrink 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+@keyframes filter-sheet-shrink { to { transform: scale(0.8); opacity: 0; } }
+.filter-sheet.is-from-origin.is-swiped { animation: filter-sheet-out 220ms cubic-bezier(0.32, 0.72, 0, 1) forwards; }
 
 /* ============================================================
    STATS: WATCHED BY MONTH (StatsDialog.tsx MonthChart)
@@ -5293,12 +5384,80 @@ a:hover { text-decoration-color: var(--text); }
     flex: 1 1 auto;
     width: auto;
     min-width: 0;
-    animation: search-dock-open 260ms cubic-bezier(0.32, 0.72, 0, 1);
+    animation: search-dock-open 460ms;
   }
+
+  /* Search expand, timed from the reference reel: the round button unrolls
+     into the field. The field grows leftward out of the button's spot,
+     runs ~5% long and springs back. The magnifier slides aside to the start
+     of the field, trailing the moving edge a little (up to a sixth of the
+     distance) rather than being dragged along by it, and the placeholder
+     slides out from behind it once there is room. In the corner docks the
+     button's white face is a cap over the field that fades off as it
+     opens, so the button becomes the field rather than being swapped for
+     it. Closing (.is-collapsing, SearchDock.tsx) rolls it back up. */
   @keyframes search-dock-open {
-    from { max-width: 54px; }
-    to { max-width: 100%; }
+    from { max-width: 54px; transform: none; animation-timing-function: cubic-bezier(0.3, 0.6, 0.35, 1); }
+    70% { max-width: var(--field-w, 100%); transform: scaleX(1.05); animation-timing-function: ease-in-out; }
+    to { max-width: var(--field-w, 100%); transform: none; }
   }
+  .search-dock .search-dock-field { isolation: isolate; transform-origin: right center; }
+  .search-dock .search-dock-field > svg:first-child {
+    position: relative;
+    z-index: 1; /* the placeholder slides out from behind it */
+    flex: none;
+    animation: search-icon-slide 460ms linear;
+  }
+  @keyframes search-icon-slide {
+    15% { transform: translateX(calc((var(--field-w, 280px) - 54px) * 0.16)); }
+    35% { transform: translateX(calc((var(--field-w, 280px) - 54px) * 0.14)); }
+    55% { transform: translateX(calc((var(--field-w, 280px) - 54px) * 0.05)); }
+    75% { transform: none; }
+  }
+  .search-dock .search-dock-field > :not(svg:first-child) {
+    animation: search-field-contents-in 220ms 140ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
+  }
+  @keyframes search-field-contents-in { from { opacity: 0; transform: translateX(-14px); } }
+  .search-dock.is-corner .search-dock-field::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--text);
+    opacity: 0;
+    pointer-events: none;
+    animation: search-field-cap-off 240ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  @keyframes search-field-cap-off { from { opacity: 1; } }
+  .search-dock.is-corner .search-dock-field > svg:first-child { color: var(--text-2); }
+  .search-dock.is-corner:not(.is-collapsing) .search-dock-field > svg:first-child {
+    animation: search-icon-slide 460ms linear, search-icon-uncap 240ms ease-out;
+  }
+  @keyframes search-icon-uncap { from { color: var(--bg); } }
+
+  .search-dock.is-collapsing .search-dock-field {
+    overflow: hidden;
+    pointer-events: none;
+    animation: search-dock-close 220ms cubic-bezier(0.4, 0, 0.6, 1) forwards;
+  }
+  @keyframes search-dock-close {
+    from { max-width: var(--field-w, 100%); }
+    to { max-width: 54px; }
+  }
+  .search-dock.is-collapsing .search-dock-field > svg:first-child {
+    animation: search-icon-cap 220ms ease-in forwards;
+  }
+  @keyframes search-icon-cap { 40% { color: var(--text-2); } to { color: var(--bg); } }
+  .search-dock.is-collapsing .search-dock-field > :not(svg:first-child) {
+    animation: search-field-contents-out 110ms ease-in forwards;
+  }
+  @keyframes search-field-contents-out { to { opacity: 0; transform: translateX(-14px); } }
+  .search-dock.is-collapsing .search-dock-field::before {
+    animation: search-field-cap-on 220ms ease-in forwards;
+  }
+  @keyframes search-field-cap-on { 40% { opacity: 0; } to { opacity: 1; } }
+
   .search-dock .search-dock-go,
   .search-dock .search-dock-go:hover:not(:disabled),
   .search-dock .search-dock-go:disabled {

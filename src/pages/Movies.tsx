@@ -75,6 +75,8 @@ export default function Movies({
   const filtersChanged = filterKey !== "wantToWatch" || genreFilter !== null || sortKey !== "recentlyAdded";
   const [genres, setGenres] = useState<Genre[]>([]);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+  // The dock's filter button, which the sheet grows out of.
+  const [filterOrigin, setFilterOrigin] = useState<HTMLElement | null>(null);
   const [statsOpen, setStatsOpen] = useState(false);
 
   // One-shot: applies the filter Home's "View all" link requested, then
@@ -218,6 +220,7 @@ export default function Movies({
               noun="movie"
               open={filterSheetOpen}
               onOpenChange={setFilterSheetOpen}
+              origin={filterOrigin}
               canReset={filtersChanged}
               showTrigger={!isMobile}
               onReset={() => {
@@ -272,7 +275,10 @@ export default function Movies({
               onQueryChange={setQuery}
               placeholder="Search your movies"
               filtersActive={filtersChanged}
-              onOpenFilters={() => setFilterSheetOpen(true)}
+              onOpenFilters={(origin) => {
+                setFilterOrigin(origin);
+                setFilterSheetOpen(true);
+              }}
             />
           )}
 

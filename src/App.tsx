@@ -110,6 +110,18 @@ function App() {
   // The nav tab that is selected, for the sliding capsule; -1 on Settings,
   // which is not in the nav, and the capsule fades out.
   const navIndex = TAB_ORDER.indexOf(tab);
+  // Where the capsule sits and which way it last moved, for the tab pill
+  // glide (the edge it is heading toward leads). On Settings it stays on the
+  // last nav tab and fades there, so coming back never sweeps across from
+  // Home. Same derive-while-rendering pattern as tabDirection above.
+  const [pill, setPill] = useState<{ index: number; glide: "none" | "forward" | "back" }>({
+    index: Math.max(navIndex, 0),
+    glide: "none",
+  });
+  if (navIndex >= 0 && navIndex !== pill.index) {
+    setPill({ index: navIndex, glide: navIndex > pill.index ? "forward" : "back" });
+  }
+  const pillClass = `${navIndex >= 0 ? " has-selection" : ""}${pill.glide === "none" ? "" : ` glide-${pill.glide}`}`;
   const [moviesInitialFilter, setMoviesInitialFilter] = useState<"wantToWatch" | null>(null);
   // Home's Shows / Movies filter. Lives here rather than in Home because the
   // phone placement of the switch is rendered next to the bottom nav, outside
@@ -256,8 +268,8 @@ function App() {
       <QuickActionsHost />
 
       <nav
-        className={`side-rail${navIndex >= 0 ? " has-selection" : ""}`}
-        style={{ "--nav-index": Math.max(navIndex, 0) } as CSSProperties}
+        className={`side-rail${pillClass}`}
+        style={{ "--nav-index": pill.index } as CSSProperties}
       >
         {/* One capsule that slides to the selected item, rather than each
             item drawing its own: moving between tabs then reads as one
@@ -350,8 +362,8 @@ function App() {
 
         {/* display:none above 640px via CSS, this is the mobile-only nav. */}
         <nav
-          className={`bottom-nav${navIndex >= 0 ? " has-selection" : ""}`}
-          style={{ "--nav-index": Math.max(navIndex, 0), "--nav-count": TAB_ORDER.length } as CSSProperties}
+          className={`bottom-nav${pillClass}`}
+          style={{ "--nav-index": pill.index, "--nav-count": TAB_ORDER.length } as CSSProperties}
         >
           {/* The selected capsule, as one element that slides between tabs.
               See .nav-indicator. */}
