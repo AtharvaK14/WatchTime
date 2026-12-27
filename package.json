@@ -18,6 +18,7 @@
     "check:watch-history": "tsx scripts/check-watch-history.ts",
     "check:backup": "tsx scripts/check-backup.ts",
     "check:updates": "tsx scripts/check-updates.ts",
+    "check:trailers": "tsx scripts/check-trailers.ts",
     "preview": "vite preview",
     "cap:sync": "npm run build && npx cap sync android",
     "cap:open": "npx cap open android"

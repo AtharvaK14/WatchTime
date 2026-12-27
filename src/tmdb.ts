@@ -82,6 +82,8 @@ const DAY_MS = 24 * HOUR_MS;
 const DETAILS_TTL_MS = 5 * MINUTE_MS;
 /** Cast lists and people: effectively fixed for as long as anyone is looking at them. */
 const CREDITS_TTL_MS = 6 * HOUR_MS;
+/** A title's trailers: a new one can appear, but not while anyone is waiting for it. */
+const VIDEOS_TTL_MS = 6 * HOUR_MS;
 /** Trending, upcoming and discover shelves, which TMDB itself recomputes daily at most. */
 const SHELF_TTL_MS = 3 * HOUR_MS;
 const SEARCH_TTL_MS = 5 * MINUTE_MS;
@@ -382,6 +384,35 @@ export async function getCredits(kind: "show" | "movie", tmdbId: number): Promis
     })),
     director: kind === "movie" ? (data.crew?.find((c) => c.job === "Director")?.name ?? null) : null,
   };
+}
+
+// ---- Videos -----------------------------------------------------------------
+// Trailers and the like, each a video id on another site (YouTube, nearly
+// always). lib/trailers.ts decides which are worth showing. A separate request
+// for the same reason as credits.
+
+export interface TitleVideo {
+  /** The video's id on `site`. */
+  key: string;
+  site: string;
+  name: string;
+  /** "Trailer", "Teaser", "Clip", "Featurette", "Behind the Scenes", "Bloopers"... */
+  type: string;
+  official: boolean;
+  published_at?: string | null;
+}
+
+export async function getTitleVideos(
+  kind: "show" | "movie",
+  tmdbId: number,
+  /** Without a language TMDB answers with the English ones. */
+  { language, season }: { language?: string; season?: number } = {}
+): Promise<TitleVideo[]> {
+  const title = kind === "movie" ? `/movie/${tmdbId}` : `/tv/${tmdbId}${season ? `/season/${season}` : ""}`;
+  const data = await tmdbGet<{ results?: TitleVideo[] }>(`${title}/videos`, language ? { language } : {}, {
+    ttlMs: VIDEOS_TTL_MS,
+  });
+  return data.results ?? [];
 }
 
 // ---- One episode's credits (the episode page) -------------------------------
