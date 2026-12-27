@@ -64,6 +64,12 @@ android {
     }
     
     buildTypes {
+        // Its own app, installed beside the real one. A debug build is signed
+        // with another key, so under the same ID it could only go on after
+        // uninstalling the release app, which deletes the user's library.
+        debug {
+            applicationIdSuffix ".debug"
+        }
         release {
             minifyEnabled = true  // **Change to true for Play Store**
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'

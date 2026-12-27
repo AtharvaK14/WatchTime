@@ -2,15 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import {
   autoBackupSupported,
   listLocalBackups,
-  LOCAL_TARGET,
   readLocalBackup,
   runBackupNow,
   SYSTEM_TARGET,
-  type BackupRunResult,
   type LocalBackupEntry,
 } from "../lib/autoBackup";
 import { localBackupFolderPath } from "../lib/autoBackup/localStore";
-import { BACKUP_RETENTION, backupTimeFromFilename } from "../lib/autoBackup/retention";
+import { BACKUP_RETENTION, backupTimeFromFilename, PUBLIC_BACKUP_RETENTION } from "../lib/autoBackup/retention";
+import { describeRun, LOCAL_TARGET, PUBLIC_BACKUP_FOLDER } from "../lib/autoBackup/runMessage";
 import type { BackupCadence } from "../lib/autoBackup/schedule";
 import {
   AUTO_BACKUP_CHANGED_EVENT,
@@ -27,21 +26,6 @@ const CADENCE_OPTIONS: { value: BackupCadence; label: string }[] = [
   { value: "weekly", label: "Every week" },
   { value: "off", label: "Off" },
 ];
-
-/** One sentence for the result of a "Back up now" press. */
-function describeRun(result: BackupRunResult): { ok: boolean; text: string } {
-  const local = result.outcomes.find((o) => o.id === LOCAL_TARGET);
-  if (!local || local.status === "failed") {
-    return { ok: false, text: `Backup failed: ${local?.status === "failed" ? local.error : "nothing was written."}` };
-  }
-  return {
-    ok: true,
-    text:
-      local.status === "unchanged"
-        ? "Nothing has changed since the last backup, so no new file was needed."
-        : "Backed up.",
-  };
-}
 
 function entryLabel(entry: LocalBackupEntry): string {
   if (entry.target === SYSTEM_TARGET) return "Reinstall snapshot";
@@ -107,7 +91,7 @@ export default function AutoBackupSettings({ onRestoreText }: { onRestoreText: (
     setBusy(true);
     setRunMessage(null);
     try {
-      setRunMessage(describeRun(await runBackupNow()));
+      setRunMessage(describeRun((await runBackupNow()).outcomes));
     } catch (e) {
       setRunMessage({ ok: false, text: `Backup failed: ${e instanceof Error ? e.message : String(e)}` });
     } finally {
@@ -185,11 +169,17 @@ export default function AutoBackupSettings({ onRestoreText }: { onRestoreText: (
                 when something has changed.
               </p>
               <p>
-                Android deletes this folder when the app is uninstalled, so these backups protect you from a
-                cleared or damaged library. Reinstall protection is what covers a reinstall. For a copy you
-                control, export a backup file and keep it somewhere else.
+                Android deletes this folder when the app is uninstalled, so these backups only protect you from a
+                cleared or damaged library.
               </p>
               {folder && <p className="info-sheet-path">{folder}</p>}
+              <p>
+                "Back up now" also saves a copy to {PUBLIC_BACKUP_FOLDER} and keeps the newest{" "}
+                {PUBLIC_BACKUP_RETENTION}. Those stay on the phone if the app is uninstalled. They leave out your API
+                keys, because other apps may be able to read that folder. To load one, choose it under "Restore from
+                backup". This needs Android 10 or later.
+              </p>
+              <p>For a copy that survives losing the phone, export a backup file and keep it somewhere else.</p>
             </>
           }
         />

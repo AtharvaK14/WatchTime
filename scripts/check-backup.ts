@@ -50,6 +50,7 @@ import {
   SNAPSHOT_BUDGET_BYTES,
 } from "../src/lib/autoBackup/snapshot";
 import { startWithRestore } from "../src/lib/autoBackup/startup";
+import { describeRun } from "../src/lib/autoBackup/runMessage";
 
 let checks = 0;
 const failures: string[] = [];
@@ -257,6 +258,28 @@ console.log("The single-file copy");
   store.fault = "write";
   await writeTarget(single("v4"), EMPTY_TARGET_STATE);
   expect("A failed replacement keeps the previous copy", store.files.get("watchtime-latest.json"), "v3");
+}
+
+// ---- What "Back up now" reports ------------------------------------------------------
+
+console.log("\nThe message after Back up now");
+{
+  const written = (id: string) => ({ id, status: "written" as const, file: day(1) });
+  const unchanged = (id: string) => ({ id, status: "unchanged" as const, file: day(1) });
+  const failed = (id: string) => ({ id, status: "failed" as const, error: "No space." });
+  const says = (outcomes: Parameters<typeof describeRun>[0]) => {
+    const { ok, text } = describeRun(outcomes);
+    return [ok, /^(Saved to|Nothing has changed\. Your last copy is still in) Downloads\/WatchTime/.test(text), /uninstalling deletes it/.test(text)];
+  };
+  // [ok, says it is in Downloads, warns that an uninstall deletes it]
+  expect("Both written: names Downloads", says([written("local"), written("public")]), [true, true, false]);
+  expect("Both unchanged: says the last copy is still there", says([unchanged("local"), unchanged("public")]), [true, true, false]);
+  expect("App folder unchanged, new copy in Downloads", says([unchanged("local"), written("public")]), [true, true, false]);
+  expect("Downloads failed: an error, with the warning", says([written("local"), failed("public")]), [false, false, true]);
+  expect("No Downloads copy (old Android): the warning", says([written("local")]), [true, false, true]);
+  expect("App folder failed, Downloads written: an error naming Downloads", says([failed("local"), written("public")]), [false, true, false]);
+  expect("Everything failed: an error", describeRun([failed("local"), failed("public")]), { ok: false, text: "Backup failed: No space." });
+  expect("Nothing attempted: an error", describeRun([]).ok, false);
 }
 
 // ---- API keys and the round trip -----------------------------------------------------

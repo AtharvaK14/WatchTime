@@ -3,6 +3,9 @@
 /** How many dated backups each destination keeps. */
 export const BACKUP_RETENTION = 7;
 
+/** How many copies stay in Downloads. Fewer, because that folder is the user's and each file is several MB. */
+export const PUBLIC_BACKUP_RETENTION = 3;
+
 // Matches backupFilename() in ../backup.ts: tv-tracker-backup-YYYY-MM-DD-HHMM.json.
 // The timestamp is UTC and zero-padded, so sorting the names sorts by time.
 const BACKUP_FILENAME = /^tv-tracker-backup-\d{4}-\d{2}-\d{2}-\d{4}\.json$/;
