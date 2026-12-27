@@ -48,6 +48,9 @@ import { DetailsSkeleton, SkeletonHandoff } from "./Skeleton";
 import PersonPage from "./PersonPage";
 import EpisodeOffer from "./EpisodeOffer";
 import CastRail from "./CastRail";
+import TrailerRail from "./TrailerRail";
+import TrailerPlayer from "./TrailerPlayer";
+import type { Trailer } from "../lib/trailers";
 import { formatRuntime } from "../lib/runtime";
 
 /** Matches the reverse of the desktop-modal-in keyframes in index.css. */
@@ -99,6 +102,8 @@ interface CoreDetails {
   runtimeMinutes?: number | null; // movies only
   imdbId?: string | null;
   genres: string[];
+  originalLanguage: string | null;
+  firstSeason?: number | null; // shows only
   tmdbRating?: number | null; // stored on the library row when this title is added
 }
 
@@ -197,6 +202,8 @@ export default function DetailsPanel({ kind, tmdbId, initialSeason, onClose }: P
   const [openEpisode, setOpenEpisode] = useState<Episode | null>(null);
   // A cast member's page, opened from the Cast row.
   const [openPerson, setOpenPerson] = useState<CastMember | null>(null);
+  // The trailer playing over the page, opened from the Trailers row.
+  const [playingTrailer, setPlayingTrailer] = useState<Trailer | null>(null);
   // Episodes with a write in flight. A second tap on the same tick (or a menu
   // choice for it) while the first is still saving is ignored, so a double tap
   // can never record two viewings or race a "Not watched" against a rewatch.
@@ -266,11 +273,11 @@ export default function DetailsPanel({ kind, tmdbId, initialSeason, onClose }: P
   // just that top layer first, not both at once.
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape" && !openEpisode && !openPerson) requestClose();
+      if (e.key === "Escape" && !openEpisode && !openPerson && !playingTrailer) requestClose();
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [requestClose, openEpisode, openPerson]);
+  }, [requestClose, openEpisode, openPerson, playingTrailer]);
 
   useEffect(() => {
     let cancelled = false;
@@ -291,6 +298,8 @@ export default function DetailsPanel({ kind, tmdbId, initialSeason, onClose }: P
             episodeRuntimeMinutes: averageRuntime(d.episode_run_time),
             imdbId: d.external_ids?.imdb_id ?? null,
             genres: d.genres.map((g) => g.name),
+            originalLanguage: d.original_language ?? null,
+            firstSeason: d.seasons.map((season) => season.season_number).find((n) => n > 0) ?? null,
             tmdbRating: d.vote_average ?? null,
           });
           setSeasonNames(new Map(d.seasons.map((season) => [season.season_number, season.name])));
@@ -329,6 +338,7 @@ export default function DetailsPanel({ kind, tmdbId, initialSeason, onClose }: P
             runtimeMinutes: d.runtime,
             imdbId: d.external_ids?.imdb_id ?? null,
             genres: d.genres.map((g) => g.name),
+            originalLanguage: d.original_language ?? null,
             tmdbRating: d.vote_average ?? null,
           });
           const existing = await db.movies.get(tmdbId);
@@ -1188,6 +1198,16 @@ export default function DetailsPanel({ kind, tmdbId, initialSeason, onClose }: P
   // credits arrive, and entirely when TMDB lists nobody.
   const castContent = credits && <CastRail cast={credits.cast} onOpenPerson={setOpenPerson} />;
 
+  const trailerContent = details && (
+    <TrailerRail
+      kind={kind}
+      tmdbId={tmdbId}
+      originalLanguage={details.originalLanguage}
+      firstSeason={details.firstSeason ?? null}
+      onPlay={setPlayingTrailer}
+    />
+  );
+
   // Clamped to a few lines with Read more / Show less: a long synopsis used to
   // push the streaming row and the season list a screen further down. The
   // text itself is untouched; this is presentation only.
@@ -1497,6 +1517,7 @@ export default function DetailsPanel({ kind, tmdbId, initialSeason, onClose }: P
                     {statusContent}
                     {overviewContent}
                     {secondaryContent}
+                    {trailerContent}
                     {castContent}
                     {streamingContent}
                     {seasonBrowserBlock}
@@ -1534,6 +1555,7 @@ export default function DetailsPanel({ kind, tmdbId, initialSeason, onClose }: P
 
       {episodeDetailsModal}
       {offerCard}
+      {playingTrailer && <TrailerPlayer trailer={playingTrailer} onClose={() => setPlayingTrailer(null)} />}
       {openPerson && (
         <PersonPage
           key={openPerson.id}

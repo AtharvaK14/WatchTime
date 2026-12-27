@@ -61,7 +61,7 @@ There is no server and no account. Your library lives in the device's IndexedDB,
 | 📥 | **TV Time import**: JSON or GDPR CSV export, with title matching you can confirm | ✅ | ✅ |
 | 💾 | **Backup & restore**: the whole library in one file | ✅ | ✅ |
 | ♻️ | **Survives a reinstall**: Android's own backup carries a snapshot of the library, restored automatically on first launch | ✅ | — |
-| 🗄️ | **Automatic backups**: daily or weekly to a folder on the device, newest 7 kept, restorable from Settings | ✅ | — |
+| 🗄️ | **Automatic backups**: daily or weekly to a folder on the device, newest 7 kept, restorable from Settings. "Back up now" also saves a copy to Downloads that an uninstall leaves in place | ✅ | — |
 | ⬆️ | **Update notices**: a weekly check for a newer release, with a banner; the Android app can download and install it | ✅ | ✅ |
 
 ## How it works
@@ -86,7 +86,7 @@ flowchart TB
 
     subgraph Cloud["☁️ Public APIs"]
         direction LR
-        TMDB["TMDB · your key<br/>metadata, release dates,<br/>where to watch"]
+        TMDB["TMDB · your key<br/>metadata, release dates,<br/>where to watch, trailers"]
         OMDb["OMDb · your key, optional<br/>IMDb + RT ratings"]
         TVmaze["TVmaze · no key<br/>episode runtimes"]
         HF["Hugging Face<br/>model, downloaded once"]
@@ -153,7 +153,7 @@ flowchart TB
 | Storage | Dexie.js over IndexedDB |
 | Native | Capacitor 8; Java plugins for notifications, widgets and the streaming launcher |
 | On-device ML | Transformers.js, `all-MiniLM-L6-v2` (int8, ~25 MB), ONNX Runtime WASM |
-| Data | TMDB (metadata, release dates, where to watch via JustWatch), OMDb (ratings), TVmaze (runtimes) |
+| Data | TMDB (metadata, release dates, where to watch via JustWatch), OMDb (ratings), TVmaze (runtimes), YouTube (trailer playback, listed by TMDB) |
 | Tooling | oxlint, tsx scenario checks |
 
 ## Getting started
@@ -214,6 +214,17 @@ npm run cap:sync   # build the web app and copy it into android/
 npm run cap:open   # open the project in Android Studio
 ```
 
+Android Studio's Run button installs a debug build. That is a separate app, "WatchTime Debug" (`com.indie.watchtime.debug`), with its own empty library, and it sits beside the real one.
+
+To put a local build on a phone that has your real library, build it with the release key and install it as an update:
+
+```bash
+cd android && ./gradlew :app:assembleRelease
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+If Android refuses because the signatures differ, do not uninstall the app to get past it. Uninstalling deletes the library.
+
 ### Releasing
 
 The version is set in one place, `"version"` in `package.json`. The Android build reads `versionName` and `versionCode` from it, and the in-app update check compares against it.
@@ -241,6 +252,7 @@ The [release workflow](.github/workflows/release.yml) then builds the web bundle
 | `npm run check:notification-eligibility` | Scenario checks for which shows may be announced |
 | `npm run check:season-association` | Scenario checks that seasons stay with their own show |
 | `npm run check:streaming` | Provider-name normalisation checks |
+| `npm run check:trailers` | Checks for which trailers the details page shows, and the requests it makes |
 | `npm run check:backup` | Scenario checks for automatic backups: retention, scheduling, failed writes, the reinstall snapshot and its keys file, and export and restore round trips |
 | `npm run check:updates` | Scenario checks for version comparison and reading GitHub's release response |
 | `npm run build:mood-vocabulary` | Rebuild the precomputed mood-tag embeddings |
@@ -275,9 +287,9 @@ docs/                 Privacy policy, README screenshots, and notes on backups a
 
 ## Privacy
 
-WatchTime collects nothing. Your library, watch history and API keys stay on your device. Network requests go straight from the device to TMDB, OMDb and TVmaze using your own keys. Two more requests carry nothing about you: a one-time model download from the Hugging Face Hub if you use mood search, and a weekly check of this repository's latest release on GitHub. No accounts, analytics or ads.
+WatchTime collects nothing. Your library, watch history and API keys stay on your device. Network requests go straight from the device to TMDB, OMDb and TVmaze using your own keys. Trailer thumbnails and playback on a title's page come from YouTube, through its privacy-enhanced player. Two more requests carry nothing about you: a one-time model download from the Hugging Face Hub if you use mood search, and a weekly check of this repository's latest release on GitHub. No accounts, analytics or ads.
 
-Automatic backups are written to a folder on the device. On Android, a snapshot of the library is also left where Android's own backup can take it, if you have that turned on in the phone's settings; your API keys go with it only when the phone has a screen lock, so the backup is end-to-end encrypted. The app itself sends it nowhere. Full policy: [`docs/privacy.html`](docs/privacy.html).
+Automatic backups are written to a folder on the device. "Back up now" also saves a copy without your API keys to `Downloads/WatchTime`. On Android, a snapshot of the library is also left where Android's own backup can take it, if you have that turned on in the phone's settings; your API keys go with it only when the phone has a screen lock, so the backup is end-to-end encrypted. The app itself sends it nowhere. Full policy: [`docs/privacy.html`](docs/privacy.html).
 
 ## Acknowledgements
 

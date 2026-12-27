@@ -133,6 +133,15 @@ Limits that remain: the user must have Android backup on and be signed in to the
 
 **Backup files.** Dated backups keep the existing format, API keys included, and go to `backups/` in the app-owned folder. Each is written to a `.tmp` name, read back and checked, then renamed. Pruning runs only after that, and only removes files matching the backup naming pattern.
 
+**The copy in Downloads (added 26 December 2026).** On that day the owner pressed "Back up now", then installed a debug build. Its signature differed from the release app's, so the app had to be uninstalled first. That deleted the library and the backup just made, because `getExternalFilesDir()` goes with the app. Android's own backup brought the library back, but only once a release-signed build was installed. Two changes followed:
+
+- "Back up now" also writes to `Downloads/WatchTime` through MediaStore (`PublicBackupFolder.java`), which needs no permission from Android 10 and is left alone by an uninstall. Newest 3 kept. It has no API keys, since other apps may be able to read that folder, and an empty library is never written there. Scheduled runs do not write to it. On Android 7 to 9 there is no such copy, and the message after the backup says so.
+- Debug builds have their own application ID, `com.indie.watchtime.debug`, so they install beside the real app and can never require uninstalling it.
+
+MediaStore shows an app only the files that install wrote. After a reinstall the older copies are still there, but Settings cannot list them and pruning cannot remove them. They are restored with the file picker.
+
+Tested 26 December 2026 on a Galaxy S24 Ultra (Android 17) with the debug app: the copy is written without the API keys, an unchanged library writes no second file, the fourth copy removes the oldest, and a 7 MB library saves in under five seconds. The files were identical after an uninstall, and one of them restored into a fresh install. Not tested: Android 10 to 16, and choosing the file through the system picker (the file was handed to the restore form directly).
+
 **Tokens.** No OAuth token exists, because Drive was not built. Nothing new is stored that needs a secure store.
 
 ## Release pipeline

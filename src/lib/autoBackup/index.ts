@@ -1,7 +1,7 @@
 // Automatic backups: the scheduler, the dated backups, and the snapshot
 // Android's own backup carries.
 //
-// Two things are kept, on Android only:
+// Three things are kept, on Android only:
 //
 //  - Dated backups in the app-owned folder, on the cadence chosen in
 //    Settings, newest 7 kept. They have the API keys and never leave the
@@ -13,6 +13,11 @@
 //    overnight is current. Android restores it when the app is reinstalled,
 //    and firstLaunch.ts loads it into the empty database.
 //
+//  - A copy in Downloads/WatchTime each time "Back up now" is pressed, newest
+//    3 kept. It is the one file here that an uninstall leaves in place.
+//    Other apps may be able to read that folder, so it has no API keys, and
+//    scheduled runs do not write to it.
+//
 // There is no background job. The library is in the WebView's IndexedDB,
 // which a WorkManager worker cannot read, and it only changes while the app
 // is open - so checking on launch, resume and pause misses nothing.
@@ -21,7 +26,7 @@
 import { Capacitor } from "@capacitor/core";
 import { App as CapacitorApp } from "@capacitor/app";
 import { db } from "../../db";
-import { backupFilename, buildBackup, type BackupFile } from "../backup";
+import { backupFilename, buildBackup, withoutApiKeys, type BackupFile } from "../backup";
 import { recordBackupCompleted } from "../persistence";
 import {
   describeBackupError,
@@ -31,7 +36,8 @@ import {
   type BackupStore,
   type TargetOutcome,
 } from "./pipeline";
-import { BACKUP_RETENTION, newestFirst } from "./retention";
+import { BACKUP_RETENTION, newestFirst, PUBLIC_BACKUP_RETENTION } from "./retention";
+import { LOCAL_TARGET, PUBLIC_TARGET } from "./runMessage";
 import { isBackupDue } from "./schedule";
 import {
   getBackupCadence,
@@ -42,10 +48,8 @@ import {
 } from "./state";
 import { externalFolderStore, internalFolderStore, LOCAL_BACKUP_DIR, removeLegacySystemCopy } from "./localStore";
 import { hasLibraryData, KEYS_FILE, prepareSnapshot, SNAPSHOT_DIR, SNAPSHOT_FILE } from "./snapshot";
-import { backupEncryptionAvailable } from "./native";
+import { backupEncryptionAvailable, publicFolderAvailable, publicFolderStore } from "./native";
 
-/** Dated backups in the app-owned folder. */
-export const LOCAL_TARGET = "local";
 /** The snapshot Android's own backup carries. */
 export const SYSTEM_TARGET = "system";
 /** The API keys beside it, only while Android encrypts the backup end to end. */
@@ -96,6 +100,10 @@ async function removeIfPresent(store: BackupStore, name: string): Promise<void> 
   await store.remove(name);
 }
 
+function holdsLibrary({ tables: t }: BackupFile): boolean {
+  return hasLibraryData({ shows: t.shows.length, movies: t.movies.length, watchedEpisodes: t.watchedEpisodes.length });
+}
+
 // ---- The snapshot ---------------------------------------------------------------
 
 /**
@@ -110,10 +118,7 @@ async function removeIfPresent(store: BackupStore, name: string): Promise<void> 
  * which removes the snapshot itself (forgetSnapshot).
  */
 async function writeSnapshotLocked(backup: BackupFile): Promise<TargetOutcome | null> {
-  const t = backup.tables;
-  if (!hasLibraryData({ shows: t.shows.length, movies: t.movies.length, watchedEpisodes: t.watchedEpisodes.length })) {
-    return null;
-  }
+  if (!holdsLibrary(backup)) return null;
 
   const prepared = prepareSnapshot(backup);
   const store = snapshotStore();
@@ -201,6 +206,32 @@ export function forgetSnapshot(): Promise<void> {
   });
 }
 
+// ---- The copy in Downloads ------------------------------------------------------
+
+/**
+ * Writes the copy that survives an uninstall. Must run inside serial().
+ * Null when there is nothing to do: before Android 10, or with an empty
+ * library, which would otherwise count towards the copies kept.
+ */
+async function writePublicCopyLocked(backup: BackupFile): Promise<TargetOutcome | null> {
+  if (!holdsLibrary(backup) || !(await publicFolderAvailable())) return null;
+  const data = JSON.stringify(withoutApiKeys(backup));
+  const fingerprint = await fingerprintOf(data, backup.exportedAt);
+  const outcome = await writeTarget(
+    {
+      id: PUBLIC_TARGET,
+      store: publicFolderStore,
+      filename: backupFilename(backup.exportedAt),
+      data,
+      fingerprint,
+      keep: PUBLIC_BACKUP_RETENTION,
+    },
+    targetState(readAutoBackupState(), PUBLIC_TARGET)
+  );
+  writeAutoBackupState(withTarget(readAutoBackupState(), PUBLIC_TARGET, outcome, fingerprint, backup.exportedAt));
+  return outcome;
+}
+
 // ---- Scheduled runs -------------------------------------------------------------
 
 export interface BackupRunResult {
@@ -209,7 +240,7 @@ export interface BackupRunResult {
   ok: boolean;
 }
 
-async function runLocked(): Promise<BackupRunResult> {
+async function runLocked(publicCopy: boolean): Promise<BackupRunResult> {
   const startedAt = new Date().toISOString();
   // Recorded before any work, so a run that dies partway still counts as an
   // attempt and is not retried on the very next resume.
@@ -239,6 +270,11 @@ async function runLocked(): Promise<BackupRunResult> {
     outcomes.push(local);
     writeAutoBackupState(withTarget(readAutoBackupState(), LOCAL_TARGET, local, fingerprint, exportedAt));
 
+    if (publicCopy) {
+      const copy = await writePublicCopyLocked(backup);
+      if (copy) outcomes.push(copy);
+    }
+
     const snapshot = await writeSnapshotLocked(backup);
     if (snapshot) outcomes.push(snapshot);
   } catch (error) {
@@ -259,13 +295,21 @@ async function runLocked(): Promise<BackupRunResult> {
 
 let running: Promise<BackupRunResult> | null = null;
 
-/** Runs a full backup now: dated backup and snapshot. One run at a time; a second caller gets the run in progress. */
-export function runBackupNow(): Promise<BackupRunResult> {
-  if (!autoBackupSupported()) return Promise.resolve({ outcomes: [], ok: false });
-  running ??= serial(runLocked).finally(() => {
+/** A scheduled run: dated backup and snapshot. One at a time; a second caller gets the run in progress. */
+function runScheduledBackup(): Promise<BackupRunResult> {
+  running ??= serial(() => runLocked(false)).finally(() => {
     running = null;
   });
   return running;
+}
+
+/**
+ * "Back up now": a scheduled run plus the copy in Downloads. Queued behind a
+ * run in progress rather than sharing it, since that one has no such copy.
+ */
+export function runBackupNow(): Promise<BackupRunResult> {
+  if (!autoBackupSupported()) return Promise.resolve({ outcomes: [], ok: false });
+  return serial(() => runLocked(true));
 }
 
 function backupDue(): boolean {
@@ -277,7 +321,7 @@ function backupDue(): boolean {
 function onAppStateChange(isActive: boolean): void {
   if (running) return;
   if (backupDue()) {
-    runBackupNow().catch(() => {});
+    runScheduledBackup().catch(() => {});
   } else if (!isActive) {
     // Going to the background is the moment the library is as current as it
     // will be until the app is next opened, so that is when the snapshot is

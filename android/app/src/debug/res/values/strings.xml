@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <!-- Debug builds install beside the real app (applicationIdSuffix in
+         build.gradle), so the launcher has to tell the two apart. -->
+    <string name="app_name">WatchTime Debug</string>
+    <string name="title_activity_main">WatchTime Debug</string>
+</resources>
