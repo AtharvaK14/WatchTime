@@ -271,14 +271,31 @@ export interface MovieSearchResult {
   vote_average?: number;
 }
 
-export async function searchTvShow(query: string): Promise<TvSearchResult[]> {
-  const data = await tmdbGet<{ results: TvSearchResult[] }>("/search/tv", { query }, { ttlMs: SEARCH_TTL_MS });
-  return data.results;
+export interface SearchPage<T> {
+  results: T[];
+  totalPages: number;
 }
 
+async function searchPage<T>(path: string, query: string, page: number): Promise<SearchPage<T>> {
+  const data = await tmdbGet<{ results: T[]; total_pages?: number }>(
+    path,
+    { query, page: String(page) },
+    { ttlMs: SEARCH_TTL_MS }
+  );
+  return { results: data.results, totalPages: data.total_pages ?? 1 };
+}
+
+export const searchTvShowPage = (query: string, page: number) => searchPage<TvSearchResult>("/search/tv", query, page);
+export const searchMoviePage = (query: string, page: number) => searchPage<MovieSearchResult>("/search/movie", query, page);
+
+/** The first page of matches only, which is all matching an import needs. */
+export async function searchTvShow(query: string): Promise<TvSearchResult[]> {
+  return (await searchTvShowPage(query, 1)).results;
+}
+
+/** See searchTvShow. */
 export async function searchMovie(query: string): Promise<MovieSearchResult[]> {
-  const data = await tmdbGet<{ results: MovieSearchResult[] }>("/search/movie", { query }, { ttlMs: SEARCH_TTL_MS });
-  return data.results;
+  return (await searchMoviePage(query, 1)).results;
 }
 
 // ---- Details ----------------------------------------------------------------

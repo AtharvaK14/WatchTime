@@ -54,7 +54,7 @@ There is no server and no account. Your library lives in the device's IndexedDB,
 | ✨ | **For You**: recommendations from a taste profile of your genres, completion rate, rewatches and language | ✅ | ✅ |
 | 🧭 | **Discover**: trending, upcoming and newly-at-home titles, with one search box for titles or moods | ✅ | ✅ |
 | 📡 | **Where to watch**: streaming providers for your region; tapping one opens the title in that service's app or site | ✅ | ✅ |
-| ⭐ | **Ratings**: IMDb everywhere, Rotten Tomatoes for movies | ✅ | ✅ |
+| ⭐ | **Ratings**: TMDB user score and IMDb everywhere, Rotten Tomatoes for movies | ✅ | ✅ |
 | 📊 | **Stats**: total TV and movie time, episodes and movies watched | ✅ | ✅ |
 | 🔔 | **Release notifications**: new episodes, whole-season drops, theatrical and digital movie releases, with the poster | ✅ | — |
 | 🧩 | **Home-screen widgets**: Up Next and Coming Up, marking episodes watched from the widget | ✅ | — |
@@ -252,6 +252,7 @@ The [release workflow](.github/workflows/release.yml) then builds the web bundle
 | `npm run check:notification-eligibility` | Scenario checks for which shows may be announced |
 | `npm run check:season-association` | Scenario checks that seasons stay with their own show |
 | `npm run check:streaming` | Provider-name normalisation checks |
+| `npm run check:title-search` | Checks for the order and paging of title search results, and the TMDB user score |
 | `npm run check:trailers` | Checks for which trailers the details page shows, and the requests it makes |
 | `npm run check:backup` | Scenario checks for automatic backups: retention, scheduling, failed writes, the reinstall snapshot and its keys file, and export and restore round trips |
 | `npm run check:updates` | Scenario checks for version comparison and reading GitHub's release response |

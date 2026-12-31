@@ -1,14 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import {
-  searchMovie,
-  searchTvShow,
-  TMDB_IMAGE_BASE,
-  type MovieSearchResult,
-  type TvSearchResult,
-} from "../tmdb";
+import { TMDB_IMAGE_BASE } from "../tmdb";
 import { dismissKeyboard } from "../lib/keyboard";
 import { looksDescriptive } from "../lib/moodSearch/constraints";
 import { discoverByMood, type DiscoveryItem } from "../lib/moodSearch/discover";
+import { pickSuggestions, searchTitles, type TitleMatch } from "../lib/titleSearch";
 import type { IndexProgress } from "../lib/moodSearch/titleIndex";
 import SearchField from "./SearchField";
 import SearchDock, { SearchDockClear } from "./SearchDock";
@@ -33,50 +28,14 @@ import { SearchIcon } from "./icons";
  *     description rather than a title.
  */
 
-const SUGGESTION_LIMIT = 8;
 const DEBOUNCE_MS = 300;
-
-interface Suggestion {
-  kind: "show" | "movie";
-  tmdbId: number;
-  name: string;
-  year: number | null;
-  posterPath: string | null;
-  popularity: number;
-  /** TMDB vote_average, for the rating chip on the result card. */
-  rating?: number | null;
-}
-
-function toSuggestions(shows: TvSearchResult[], movies: MovieSearchResult[]): Suggestion[] {
-  const items: Suggestion[] = [
-    ...shows.map((s) => ({
-      kind: "show" as const,
-      tmdbId: s.id,
-      name: s.name,
-      year: s.first_air_date ? Number(s.first_air_date.slice(0, 4)) || null : null,
-      posterPath: s.poster_path,
-      popularity: s.popularity ?? 0,
-      rating: s.vote_average,
-    })),
-    ...movies.map((m) => ({
-      kind: "movie" as const,
-      tmdbId: m.id,
-      name: m.title,
-      year: m.release_date ? Number(m.release_date.slice(0, 4)) || null : null,
-      posterPath: m.poster_path,
-      popularity: m.popularity ?? 0,
-      rating: m.vote_average,
-    })),
-  ];
-  // Interleaving by popularity rather than grouping by type keeps the most
-  // likely match at the top whichever medium it belongs to, which is what
-  // makes a single box feel like one search rather than two stapled together.
-  return items.sort((a, b) => b.popularity - a.popularity).slice(0, SUGGESTION_LIMIT);
-}
 
 export interface SearchResults {
   query: string;
-  titles: Suggestion[];
+  /** The first page of title matches. */
+  titles: TitleMatch[];
+  /** TMDB has further pages of title matches. */
+  hasMoreTitles: boolean;
   mood: DiscoveryItem[];
   moodAttempted: boolean;
   moodMessage?: string;
@@ -98,7 +57,7 @@ export default function UniversalSearch({
   docked?: boolean;
 }) {
   const [query, setQuery] = useState("");
-  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  const [suggestions, setSuggestions] = useState<TitleMatch[]>([]);
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [busy, setBusy] = useState(false);
@@ -124,9 +83,9 @@ export default function UniversalSearch({
     let cancelled = false;
     const handle = window.setTimeout(async () => {
       try {
-        const [shows, movies] = await Promise.all([searchTvShow(trimmed), searchMovie(trimmed)]);
+        const found = await searchTitles(trimmed);
         if (cancelled) return;
-        const next = toSuggestions(shows, movies);
+        const next = pickSuggestions(trimmed, found.titles);
         setSuggestions(next);
         setOpen(next.length > 0);
         setActiveIndex(-1);
@@ -150,7 +109,7 @@ export default function UniversalSearch({
     return () => document.removeEventListener("mousedown", onDocClick);
   }, []);
 
-  function pick(suggestion: Suggestion) {
+  function pick(suggestion: TitleMatch) {
     setOpen(false);
     // The suggestion rows keep focus in the field on mousedown (so the click
     // lands), which also kept the keyboard up over the panel this opens.
@@ -175,22 +134,22 @@ export default function UniversalSearch({
     // Titles are shown for every query, descriptive or not: someone typing a
     // long exact title should still find it, and a mood query occasionally
     // matches a real title worth surfacing.
-    let titles: Suggestion[] = [];
+    let titles: TitleMatch[] = [];
+    let hasMoreTitles = false;
     try {
-      const [shows, movies] = await Promise.all([searchTvShow(trimmed), searchMovie(trimmed)]);
-      titles = toSuggestions(shows, movies);
+      ({ titles, hasMore: hasMoreTitles } = await searchTitles(trimmed));
     } catch {
-      titles = [];
+      // Shown as no title matches; a mood search still runs below.
     }
     if (isStale()) return;
 
     if (!descriptive) {
       setBusy(false);
-      onResults({ query: trimmed, titles, mood: [], moodAttempted: false });
+      onResults({ query: trimmed, titles, hasMoreTitles, mood: [], moodAttempted: false });
       return;
     }
 
-    onResults({ query: trimmed, titles, mood: [], moodAttempted: true });
+    onResults({ query: trimmed, titles, hasMoreTitles, mood: [], moodAttempted: true });
     const outcome = await discoverByMood(
       trimmed,
       (p) => {
@@ -204,6 +163,7 @@ export default function UniversalSearch({
     onResults({
       query: trimmed,
       titles,
+      hasMoreTitles,
       mood: outcome.items,
       moodAttempted: true,
       moodMessage: outcome.status === "ok" ? undefined : outcome.message,

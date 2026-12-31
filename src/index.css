@@ -6029,3 +6029,6 @@ input[type="file"]::file-selector-button {
   .trailer-player-head { padding: 0; }
   .trailer-player-frame { border-radius: var(--r-lg); }
 }
+
+/* Discover's search results: the button that brings in further title matches. */
+.search-more { display: flex; justify-content: center; margin-top: 16px; }
