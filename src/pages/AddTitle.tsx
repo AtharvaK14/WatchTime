@@ -11,6 +11,7 @@ import {
 import DetailsPanel from "../components/DetailsPanel";
 import TitleCard from "../components/TitleCard";
 import UniversalSearch, { type SearchResults } from "../components/UniversalSearch";
+import { appendTitles, searchTitles, type TitleMatch } from "../lib/titleSearch";
 import { useLibraryIds } from "../lib/useLibraryIds";
 import { useIsMobile } from "../lib/useIsMobile";
 import { PosterRailSkeleton } from "../components/Skeleton";
@@ -83,7 +84,10 @@ function MovieRow({
   );
 }
 
-/** Search results: exact title matches, plus mood matches when the query described one. */
+/** Title matches shown before "Show more" when a list of mood matches follows them. */
+const TITLES_ABOVE_MOOD = 8;
+
+/** Search results: title matches, plus mood matches when the query described one. */
 function Results({
   results,
   onOpen,
@@ -93,6 +97,38 @@ function Results({
   onOpen: (kind: "show" | "movie", tmdbId: number) => void;
   library: { shows: Set<number>; movies: Set<number> };
 }) {
+  // Pages past the first, loaded by "Show more". Kept here rather than in
+  // `results`, which a mood search replaces when its matches arrive.
+  const [extra, setExtra] = useState<{ titles: TitleMatch[]; page: number; hasMore: boolean }>({
+    titles: [],
+    page: 1,
+    hasMore: results.hasMoreTitles,
+  });
+  const [expanded, setExpanded] = useState(!results.moodAttempted);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState<string | null>(null);
+
+  const allTitles = appendTitles(results.titles, extra.titles);
+  const titles = expanded ? allTitles : allTitles.slice(0, TITLES_ABOVE_MOOD);
+  const canShowMore = titles.length < allTitles.length || extra.hasMore;
+
+  async function showMore() {
+    // The rest of what is already here comes before another request.
+    setExpanded(true);
+    if (titles.length < allTitles.length) return;
+    setLoadingMore(true);
+    setMoreError(null);
+    try {
+      const page = extra.page + 1;
+      const next = await searchTitles(results.query, page);
+      setExtra((prev) => ({ titles: appendTitles(prev.titles, next.titles), page, hasMore: next.hasMore }));
+    } catch (e) {
+      setMoreError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
   const nothing = results.titles.length === 0 && results.mood.length === 0;
   const owned = (kind: "show" | "movie", tmdbId: number) =>
     (kind === "show" ? library.shows : library.movies).has(tmdbId);
@@ -105,7 +141,7 @@ function Results({
         <>
           <h2 className="section-title">Titles</h2>
           <div className="show-grid">
-            {results.titles.map((t) => (
+            {titles.map((t) => (
               <TitleCard
                 key={`${t.kind}:${t.tmdbId}`}
                 kind={t.kind}
@@ -120,6 +156,14 @@ function Results({
               />
             ))}
           </div>
+          {moreError && <p className="status-error">Couldn't load more titles: {moreError}</p>}
+          {canShowMore && (
+            <div className="search-more">
+              <button onClick={showMore} disabled={loadingMore}>
+                {loadingMore ? "Loading..." : "Show more"}
+              </button>
+            </div>
+          )}
         </>
       )}
 
@@ -234,6 +278,8 @@ export default function AddTitle() {
 
       {searching ? (
         <Results
+          // A new query starts again from its own first page.
+          key={results.query}
           results={results}
           library={library}
           onOpen={(kind, tmdbId) => setOpenDetails({ kind, tmdbId })}

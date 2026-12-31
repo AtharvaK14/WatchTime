@@ -17,6 +17,11 @@ export function formatRating(rating: number | null | undefined): string | null {
   return rating.toFixed(1);
 }
 
+/** The same rating as TMDB's own site writes it, its "User Score" ("74%"). Null when nobody has voted. */
+export function formatUserScore(rating: number | null | undefined): string | null {
+  return formatRating(rating) && `${Math.round(rating! * 10)}%`;
+}
+
 /** How many ratings a library backfill fetches before saving them in one write. */
 const RATING_BATCH = 20;
 

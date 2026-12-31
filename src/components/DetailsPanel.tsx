@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { haptic } from "../lib/haptics";
 import { db, type Episode, type WatchedEpisode } from "../db";
 import { getTvShowDetails, getMovieDetails, getCredits, TMDB_IMAGE_BASE, TMDB_BACKDROP_BASE, type CastMember, type TitleCredits } from "../tmdb";
-import { formatRating } from "../lib/ratings";
+import { formatRating, formatUserScore } from "../lib/ratings";
 import { getOmdbRatings, hasOmdbKey, OMDB_RATE_LIMIT_MESSAGE, type OmdbRatings } from "../omdb";
 import { averageRuntime } from "../lib/runtime";
 import { ensureSeasonCached, totalEpisodeCount, unconfirmedSeasons } from "../lib/episodeSync";
@@ -1036,8 +1036,10 @@ export default function DetailsPanel({ kind, tmdbId, initialSeason, onClose }: P
       .join(" · ");
   }
 
+  const userScore = details ? formatUserScore(details.tmdbRating) : null;
   const ratingsRowContent = details && (
     <div className="ratings-row">
+      {userScore && <span className="rating-pill">TMDB {userScore}</span>}
       {ratings === "loading" && hasOmdbKey() && <span className="muted small">Loading ratings...</span>}
       {ratings && ratings !== "loading" && (
         <>
